@@ -34,3 +34,48 @@
 
 - 리뷰의 「서울 날짜 기준 추측」은 직접 확인했다: 한도 20개인 상태에서 서울 08:00(UTC로는 전날) 10개 + 19:30 10개를 예약한 뒤 12:00에 1개를 넣으면 「남은 수량 0개」로 거절된다(`reservations.tests.flow`의 `reserve`로 테스트 DB에서 실행, 화면용 DB는 바뀌지 않음).
 - 위 「DB를 바꿀 때」의 추측은 SQLite에서만 확인한 것이다.
+
+---
+
+# 두 번째 리뷰 (code-review 스킬 · Standards + Spec · `fixed-2`..`HEAD`)
+
+담당 서브에이전트가 두 축을 직접 차례로 보았다(하위 에이전트 · 리뷰 스킬 재호출 없음). 명세는 `docs/request-3.md` · `docs/rules-3.md` · `harness/CONTRACT-3.md`, 규칙은 CLAUDE.md(이슈 트래커 · 용어집 · 설계 결정 기록은 없다).
+
+**결론**: 승인 범위 안의 두 줄 변경이고, 업무 규칙 RP1~RP6와 결정 테이블 E1~E9를 모두 만족한다. **필수 수정 없음.**
+
+## Standards 축
+
+| 구분 | 파일:줄 | 무엇이 문제인가 | 고칠 방법 |
+|---|---|---|---|
+| 필수 수정 | 없음 | `git diff fixed-2 HEAD` 중 앱 코드는 `reservations/views.py` 2줄(51, 66)뿐이다. CONTRACT-3 「수정 파일」과 같다. 상수나 테스트 값에 맞춘 분기가 없고, 안내 문구와 if/elif 순서는 그대로다. | - |
+| 참고 | `reservations/views.py:51` | 인라인 주석은 요일 번호 체계(0=월요일)를 남겨 주므로 유지해도 된다. 매직 넘버, 중복, 불필요한 일반화는 없다. | 조치 불필요 |
+| 참고 | `reservations/views.py:66` | 줄이 길다. 같은 파일 기존 스타일과 같아 지적할 만큼은 아니다(도구가 강제하는지는 확인하지 않았다). | 조치 불필요 |
+
+diff의 notes/ 변경(review-2/3, FEATURE_MAP)은 허용된 메모다. 이 diff에는 `catalog/` · `templates/` 변경이 없다.
+
+## Spec 축
+
+| 구분 | 파일:줄 | 무엇이 문제인가 | 고칠 방법 |
+|---|---|---|---|
+| 필수 수정 | 없음 | 아래 규칙 대조에서 어긋난 행이 없다. | - |
+| 참고 | `reservations/views.py:66` | 첫 리뷰의 「서울 날짜 기준」과 같은 내용. `pickup_at__date`는 `USE_TZ=True` · `Asia/Seoul`(`settings.py:59,61`)이라 서울 날짜로 계산된다. SQLite에서만 확인한 것이다(DB를 바꾸면 추측 영역). | 조치 불필요 |
+| 참고 (추측) | `reservations/views.py:58-59` | `closes − 30분`이 자정을 넘는 매장 설정(예: 00:10 마감)이면 `last_pickup` 계산이 어긋날 수 있다. 이번 변경과 무관하고 현재 데이터(20:00 마감)에는 영향이 없다(열어 보지 않음). | 조치 불필요 |
+
+## 확인한 결과
+
+| 구분 | 항목 | 결과 | 근거 |
+|---|---|---|---|
+| 범위 | 테스트 · harness 그대로 | 통과 | `git diff --stat baseline-3 HEAD -- reservations/tests catalog/tests harness`(CONTRACT · results 제외)의 출력이 비었다. baseline-3 대비 바뀐 파일은 문제 2 수정 3개, 문제 3 수정(`reservations/views.py`), notes 4개뿐이다. |
+| RP1 · E2 · E3 | 휴무 요일 | 통과 | `views.py:51` `weekday()`는 월=0이고 `models.py:10,14`의 `closed_weekday`도 월=0이다. 12-07(월) 거절, 12-06(일) 통과, 문구는 `WEEKDAYS[closed_weekday]` 그대로(`views.py:52`). |
+| RP2 · E4 | 영업시간 경계 | 통과 | `views.py:54-59` `opens ≤ t ≤ 20:00−30분`이라 08:00과 19:30을 포함한다. 19:45는 거절. |
+| RP3 · E5 | 2시간 경계 | 통과 | `views.py:60` `pickup_at < now+2h`만 거절한다. 정확히 2시간 뒤는 통과. |
+| RP4 · E6 | 7일 경계 | 통과 | `views.py:49` `pickup_date > 오늘+7`만 거절한다. 12-08 통과, 12-09 거절. |
+| RP5 · E7 | 수량 | 통과 | `views.py:47` 1~10 포함, 11과 0은 거절. |
+| RP6 · E8 · E9 | 하루 합계 한도 | 통과 | `views.py:63-70` 같은 날 합계(시각 무관)에 `already+quantity > limit`만 거절한다. 10+3>12는 「남은 수량 2개」, 10+2=12는 통과. 한도 행이 없으면 20. |
+| 제약 1 · 3 | 우선순위 · 문구 | 통과 | if/elif 순서가 수량 → 날짜 → 휴무 → 영업시간 → 2시간 → 한도 그대로. 문구는 diff 밖. |
+| 제약 2 | 저장 · 알림 | 통과 | `views.py:72-84`는 diff 밖이다. 메시지가 있으면 저장 전에 반환한다. |
+| 명령 | `manage.py test reservations.tests.test_3_features reservations.tests.test_3_problem` | 통과 | `Ran 9 tests … OK`(회귀 7 + 재현 2) |
+
+참고: 휴무(RP1)가 낀 우선순위 조합(예: 월요일 + 영업시간 밖)의 회귀 테스트는 베이스라인에서 빠져 있다. 코드는 순서대로라 문제는 없다(`views.py:49-59`로 확인).
+
+사람이 판단할 것: 필수 수정이 없으니 그대로 둬도 된다. 휴무와 다른 규칙이 겹치는 우선순위 케이스를 테스트로 지키려면 베이스라인 이후 테스트는 못 고치므로 별도 작업으로 정한다. DB를 SQLite 외로 바꿀 계획이 있으면 `pickup_at__date` 시간대 변환을 그때 다시 확인한다.
