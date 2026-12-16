@@ -21,7 +21,8 @@ def open_list(client):
 
 
 class ProblemTests(TestCase):
-    # 목록을 여는 쿼리 수가 상품 수와 무관하다
+    # 기능: 목록을 여는 쿼리 수가 상품 수와 무관하다 (G1) · F-CATALOG-010 · T-CATALOG-010-REG-001
+    # 경우: 상품 5개와 25개로 /products/ 열기 → 쿼리 수 증가 0개, 8개 이하
     def test_g1_query_count_does_not_grow_with_products(self):
         make_products(5)
         small_queries, small_rows = open_list(self.client)
